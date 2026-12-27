@@ -87,29 +87,140 @@ local dim = triple(pcall(pcall, pcall, Color, 157, 176, 205, 255))
 local glint = triple(pcall(pcall, pcall, Color, 255, 236, 0, 95))
 
 local HERO_NICK = "bftv"
-local AVATAR_PATHS = {
-	"images/bftv_avatar.png",
-	"scripts/images/bftv_avatar.png",
-	"bftv_avatar.png",
-	"C:/Users/Andrii/AppData/Roaming/gAEUzXaHNws/images/bftv_avatar.png",
-	"C:/Users/Andrii/AppData/Roaming/gAEUzXaHNws/scripts/images/bftv_avatar.png",
+local AVATAR_REL = "images/bftv_avatar.png"
+local AVATAR_URLS = {
+	"https://raw.githubusercontent.com/ro33-it/Test/main/images/bftv_avatar.png",
+	"https://cdn.jsdelivr.net/gh/ro33-it/Test@main/images/bftv_avatar.png",
+	"https://github.com/ro33-it/Test/raw/main/images/bftv_avatar.png",
 }
 local avatarTex = nil
 local avatarTried = false
+local avatarFetching = false
+local avatarFetchDone = false
+local avatarSavedPath = nil
+
+local function getCheatDir()
+	if Engine and type(Engine.GetCheatDirectory) == "function" then
+		local ok, d = nativePcall(Engine.GetCheatDirectory)
+		if ok and type(d) == "string" and d ~= "" then
+			return (d:gsub("\\", "/"):gsub("/+$", ""))
+		end
+	end
+	return ""
+end
+
+local function writeBinary(path, bytes)
+	if not io or type(io.open) ~= "function" then return false end
+	local ok, f = nativePcall(io.open, path, "wb")
+	if not ok or not f then return false end
+	local okw = nativePcall(function()
+		f:write(bytes)
+		f:close()
+	end)
+	return okw
+end
+
+local function saveDownloadedAvatar(bytes)
+	local dir = getCheatDir()
+	local targets = {}
+	if dir ~= "" then
+		targets[#targets + 1] = dir .. "/images/bftv_avatar.png"
+		targets[#targets + 1] = dir .. "/scripts/images/bftv_avatar.png"
+		targets[#targets + 1] = dir .. "/scripts/bftv_avatar.png"
+	end
+	targets[#targets + 1] = AVATAR_REL
+	targets[#targets + 1] = "scripts/images/bftv_avatar.png"
+	targets[#targets + 1] = "bftv_avatar.png"
+
+	for i = 1, #targets do
+		if writeBinary(targets[i], bytes) then
+			avatarSavedPath = targets[i]
+			return true
+		end
+	end
+	return false
+end
+
+local function fetchAvatarFromGitHub(idx)
+	idx = idx or 1
+	if not HTTP or type(HTTP.Request) ~= "function" then
+		avatarFetching = false
+		avatarFetchDone = true
+		return
+	end
+	local url = AVATAR_URLS[idx]
+	if not url then
+		avatarFetching = false
+		avatarFetchDone = true
+		return
+	end
+	avatarFetching = true
+	local headers = {
+		["User-Agent"] = "Umbrella-PacPcall",
+		["Cache-Control"] = "no-cache",
+	}
+	local sent = HTTP.Request("GET", url, { timeout = 8, headers = headers }, function(res)
+		local body = res and res.response or nil
+		local code = res and tonumber(res.code) or 0
+		if code == 200 and type(body) == "string" and #body > 200 and body:sub(1, 8) == "\137PNG\r\n\26\n" then
+			if saveDownloadedAvatar(body) then
+				avatarFetching = false
+				avatarFetchDone = true
+				avatarTried = false
+				return
+			end
+		end
+		if idx < #AVATAR_URLS then
+			fetchAvatarFromGitHub(idx + 1)
+		else
+			avatarFetching = false
+			avatarFetchDone = true
+		end
+	end, "pacpcall_avatar_" .. tostring(idx))
+	if sent == false then
+		if idx < #AVATAR_URLS then
+			fetchAvatarFromGitHub(idx + 1)
+		else
+			avatarFetching = false
+			avatarFetchDone = true
+		end
+	end
+end
 
 local function getAvatarTex()
 	if avatarTried then return avatarTex end
 	avatarTried = true
 	if not Render or type(Render.LoadImage) ~= "function" then return nil end
-	for i = 1, #AVATAR_PATHS do
-		local ok, tex = nativePcall(Render.LoadImage, AVATAR_PATHS[i])
+
+	local dir = getCheatDir()
+	local paths = {}
+	if avatarSavedPath then
+		paths[#paths + 1] = avatarSavedPath
+	end
+	paths[#paths + 1] = AVATAR_REL
+	paths[#paths + 1] = "scripts/images/bftv_avatar.png"
+	paths[#paths + 1] = "bftv_avatar.png"
+	if dir ~= "" then
+		paths[#paths + 1] = dir .. "/images/bftv_avatar.png"
+		paths[#paths + 1] = dir .. "/scripts/images/bftv_avatar.png"
+		paths[#paths + 1] = dir .. "/scripts/bftv_avatar.png"
+	end
+
+	for i = 1, #paths do
+		local ok, tex = nativePcall(Render.LoadImage, paths[i])
 		if ok and tex and (type(tex) ~= "number" or tex > 0) then
 			avatarTex = tex
-			break
+			return avatarTex
 		end
 	end
-	return avatarTex
+
+	if not avatarFetching and not avatarFetchDone then
+		fetchAvatarFromGitHub(1)
+	end
+	return nil
 end
+
+nativePcall(getAvatarTex)
 
 local MAZE_TEMPLATE = {
 	"#####################",
