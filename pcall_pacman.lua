@@ -1,8 +1,6 @@
 ---@diagnostic disable: undefined-global, param-type-mismatch, inject-field
 -- Pac-Pcall | Umbrella API v2
--- Pac-Man в стиле Flappy Pcall: все шаги физики, AI и рендера идут через цепочки pcall.
--- Хоткей по умолчанию: F7 (не конфликтует с F6 в pcall_hop.lua).
-
+-- Считаем только вызовы этой мини-игры. Глобальный pcall не меняем.
 local nativePcall = pcall
 local calls = 0
 local function counted(fn, ...)
@@ -10,6 +8,7 @@ local function counted(fn, ...)
 	return nativePcall(fn, ...)
 end
 
+-- Пропускаем все результаты, а неожиданные ошибки возвращаем в журнал Lua.
 local function check(ok, ...)
 	if not ok then
 		local err = ...
@@ -18,17 +17,19 @@ local function check(ok, ...)
 	return ...
 end
 
+-- pcall вызывает pcall, который вызывает pcall. Снимаем три флага успеха.
 local function triple(...)
 	return check(check(check(...)))
 end
 
+-- Восемь внешних уровней. Все результаты внутреннего вызова сохраняются.
 local function eight(fn, ...)
 	return check(check(triple(triple(counted(
 		counted, counted, counted, counted, counted, counted, counted, fn, ...
 	)))))
 end
 
--- У координат Vec2 вложенность 25 уровней, у логики и рендера — 4 уровня.
+-- Дополнительная вложенность только для координат Vec2 — 25 уровней, у логики и рендера — 4.
 local function pcall(fn, ...)
 	if fn == Vec2 then
 		return eight(eight, eight, counted, fn, ...)
@@ -36,11 +37,25 @@ local function pcall(fn, ...)
 	return triple(counted(counted, counted, counted, fn, ...))
 end
 
+local function add(a, b) return a + b end
+local function sub(a, b) return a - b end
+local function mul(a, b) return a * b end
+local function div(a, b) return a / b end
+local function mod(a, b) return a % b end
+local function sqdist(x1, y1, x2, y2)
+	local dx = x1 - x2
+	local dy = y1 - y2
+	return dx * dx + dy * dy
+end
+local function clamp(v, lo, hi)
+	if v < lo then return lo end
+	if v > hi then return hi end
+	return v
+end
+
 local game = {}
 
--- ============================================================================
 -- Меню: Scripts -> Scripts -> Pac-Pcall -> Лабиринт
--- ============================================================================
 local tab = triple(pcall(pcall, pcall, Menu.Create, "Scripts", "Scripts", "Pac-Pcall"))
 local page = triple(pcall(pcall, pcall, tab.Create, tab, "Лабиринт"))
 local main = triple(pcall(pcall, pcall, page.Create, page, "Мини-игра", Enum.GroupSide.Left))
@@ -57,11 +72,9 @@ triple(pcall(pcall, pcall, hints.Label, hints, "Крупные сферы пуг
 local font = triple(pcall(pcall, pcall, Render.LoadFont, "Arial", 0, 700))
 local fontNick = triple(pcall(pcall, pcall, Render.LoadFont, "Arial", 0, 800))
 
--- ============================================================================
--- Палитра и геометрия (в стиле pcall_hop.lua)
--- ============================================================================
 local COLS, ROWS, TILE = 21, 21, 22
-local W, H = COLS * TILE, ROWS * TILE
+local W = check(triple(pcall(pcall, pcall, pcall, mul, COLS, TILE)))
+local H = check(triple(pcall(pcall, pcall, pcall, mul, ROWS, TILE)))
 
 local pane = triple(pcall(pcall, pcall, Color, 24, 31, 52, 255))
 local bg = triple(pcall(pcall, pcall, Color, 15, 21, 38, 255))
@@ -71,7 +84,6 @@ local wallEdge = triple(pcall(pcall, pcall, Color, 81, 234, 185, 210))
 local mint = triple(pcall(pcall, pcall, Color, 81, 234, 185, 255))
 local pink = triple(pcall(pcall, pcall, Color, 255, 110, 142, 255))
 local gold = triple(pcall(pcall, pcall, Color, 255, 213, 92, 255))
-local pacCol = triple(pcall(pcall, pcall, Color, 255, 236, 0, 255))
 local orange = triple(pcall(pcall, pcall, Color, 255, 159, 67, 255))
 local magenta = triple(pcall(pcall, pcall, Color, 255, 154, 226, 255))
 local cyan = triple(pcall(pcall, pcall, Color, 92, 225, 230, 255))
@@ -99,29 +111,43 @@ local avatarFetching = false
 local avatarFetchDone = false
 local avatarSavedPath = nil
 
-local function getCheatDir()
+local function tryGetCheatDir()
 	if Engine and type(Engine.GetCheatDirectory) == "function" then
-		local ok, d = nativePcall(Engine.GetCheatDirectory)
+		local ok, d = counted(Engine.GetCheatDirectory)
 		if ok and type(d) == "string" and d ~= "" then
-			return (d:gsub("\\", "/"):gsub("/+$", ""))
+			local s = triple(pcall(pcall, pcall, string.gsub, d, "\\", "/"))
+			return (triple(pcall(pcall, pcall, string.gsub, s, "/+$", "")))
 		end
 	end
 	return ""
 end
 
-local function writeBinary(path, bytes)
+local function tryWriteFile(path, bytes)
 	if not io or type(io.open) ~= "function" then return false end
-	local ok, f = nativePcall(io.open, path, "wb")
+	local ok, f = counted(io.open, path, "wb")
 	if not ok or not f then return false end
-	local okw = nativePcall(function()
-		f:write(bytes)
-		f:close()
+	local okw = counted(function()
+		triple(pcall(pcall, pcall, f.write, f, bytes))
+		triple(pcall(pcall, pcall, f.close, f))
 	end)
 	return okw
 end
 
+local function tryLoadImage(path)
+	local ok, tex = counted(Render.LoadImage, path)
+	if ok and tex and (type(tex) ~= "number" or tex > 0) then
+		return tex
+	end
+	return nil
+end
+
+local function tryRenderImage(tex, pos, vsz, tint, rad, flags, uv0, uv1, gray)
+	local ok = counted(Render.Image, tex, pos, vsz, tint, rad, flags, uv0, uv1, gray)
+	return ok == true
+end
+
 local function saveDownloadedAvatar(bytes)
-	local dir = getCheatDir()
+	local dir = triple(pcall(pcall, pcall, tryGetCheatDir))
 	local targets = {}
 	if dir ~= "" then
 		targets[#targets + 1] = dir .. "/images/bftv_avatar.png"
@@ -133,7 +159,7 @@ local function saveDownloadedAvatar(bytes)
 	targets[#targets + 1] = "bftv_avatar.png"
 
 	for i = 1, #targets do
-		if writeBinary(targets[i], bytes) then
+		if triple(pcall(pcall, pcall, tryWriteFile, targets[i], bytes)) then
 			avatarSavedPath = targets[i]
 			return true
 		end
@@ -159,11 +185,12 @@ local function fetchAvatarFromGitHub(idx)
 		["User-Agent"] = "Umbrella-PacPcall",
 		["Cache-Control"] = "no-cache",
 	}
-	local sent = HTTP.Request("GET", url, { timeout = 8, headers = headers }, function(res)
+	local tag = "pacpcall_avatar_" .. triple(pcall(pcall, pcall, tostring, idx))
+	local sent = triple(pcall(pcall, pcall, HTTP.Request, "GET", url, { timeout = 8, headers = headers }, function(res)
 		local body = res and res.response or nil
-		local code = res and tonumber(res.code) or 0
-		if code == 200 and type(body) == "string" and #body > 200 and body:sub(1, 8) == "\137PNG\r\n\26\n" then
-			if saveDownloadedAvatar(body) then
+		local code = res and triple(pcall(pcall, pcall, tonumber, res.code)) or 0
+		if code == 200 and type(body) == "string" and #body > 200 and triple(pcall(pcall, pcall, string.sub, body, 1, 8)) == "\137PNG\r\n\26\n" then
+			if triple(pcall(pcall, pcall, saveDownloadedAvatar, body)) then
 				avatarFetching = false
 				avatarFetchDone = true
 				avatarTried = false
@@ -171,15 +198,15 @@ local function fetchAvatarFromGitHub(idx)
 			end
 		end
 		if idx < #AVATAR_URLS then
-			fetchAvatarFromGitHub(idx + 1)
+			triple(pcall(pcall, pcall, fetchAvatarFromGitHub, triple(pcall(pcall, pcall, add, idx, 1))))
 		else
 			avatarFetching = false
 			avatarFetchDone = true
 		end
-	end, "pacpcall_avatar_" .. tostring(idx))
+	end, tag))
 	if sent == false then
 		if idx < #AVATAR_URLS then
-			fetchAvatarFromGitHub(idx + 1)
+			triple(pcall(pcall, pcall, fetchAvatarFromGitHub, triple(pcall(pcall, pcall, add, idx, 1))))
 		else
 			avatarFetching = false
 			avatarFetchDone = true
@@ -192,7 +219,7 @@ local function getAvatarTex()
 	avatarTried = true
 	if not Render or type(Render.LoadImage) ~= "function" then return nil end
 
-	local dir = getCheatDir()
+	local dir = triple(pcall(pcall, pcall, tryGetCheatDir))
 	local paths = {}
 	if avatarSavedPath then
 		paths[#paths + 1] = avatarSavedPath
@@ -207,20 +234,20 @@ local function getAvatarTex()
 	end
 
 	for i = 1, #paths do
-		local ok, tex = nativePcall(Render.LoadImage, paths[i])
-		if ok and tex and (type(tex) ~= "number" or tex > 0) then
+		local tex = triple(pcall(pcall, pcall, tryLoadImage, paths[i]))
+		if tex then
 			avatarTex = tex
 			return avatarTex
 		end
 	end
 
 	if not avatarFetching and not avatarFetchDone then
-		fetchAvatarFromGitHub(1)
+		triple(pcall(pcall, pcall, fetchAvatarFromGitHub, 1))
 	end
 	return nil
 end
 
-nativePcall(getAvatarTex)
+triple(pcall(pcall, pcall, getAvatarTex))
 
 local MAZE_TEMPLATE = {
 	"#####################",
@@ -249,7 +276,7 @@ local MAZE_TEMPLATE = {
 local grid = {}
 local pelletsLeft = 0
 local ox, oy = 0, 0
-local phase = "ready" -- "ready" | "running" | "dead" | "gameover" | "stage_clear"
+local phase = "ready"
 local score, best, level, lives = 0, 0, 1, 3
 local clock, cooldown, frightTimer, ghostCombo = 0, 0, 0, 0
 local pacTrail = {}
@@ -271,6 +298,9 @@ local speech = {
 local ambientTimer = 10
 local lastAmbientIdx = 0
 
+local hitMarker = {}
+local stageClearMarker = {}
+
 local function sayBubble(text, dur, isPriority)
 	speech.text = text
 	speech.duration = dur or 3.2
@@ -279,32 +309,26 @@ local function sayBubble(text, dur, isPriority)
 end
 
 local function nextAmbientDelay()
-	return 10 + math.random() * 5
+	return triple(pcall(pcall, pcall, add, 10, check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, math.random)), 5)))))
 end
 
 local function pickAmbientPhrase()
-	local idx = math.random(1, #AMBIENT_PHRASES)
-	if #AMBIENT_PHRASES > 1 and idx == lastAmbientIdx then
-		idx = (idx % #AMBIENT_PHRASES) + 1
+	local cnt = #AMBIENT_PHRASES
+	local idx = triple(pcall(pcall, pcall, math.random, 1, cnt))
+	if cnt > 1 and idx == lastAmbientIdx then
+		idx = triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, mod, idx, cnt)), 1))
 	end
 	lastAmbientIdx = idx
 	return AMBIENT_PHRASES[idx]
 end
 
-local hitMarker = {}
-local stageClearMarker = {}
-
-local function add(a, b) return a + b end
-local function sub(a, b) return a - b end
-local function mul(a, b) return a * b end
-
 local function point(x, y)
-	return triple(pcall(pcall, pcall, Vec2, ox + x, oy + y))
+	return triple(pcall(pcall, pcall, Vec2, triple(pcall(pcall, pcall, add, ox, x)), triple(pcall(pcall, pcall, add, oy, y))))
 end
 
 local function rect(x, y, w, h, color, round)
 	local p1 = triple(pcall(pcall, pcall, point, x, y))
-	local p2 = triple(pcall(pcall, pcall, point, x + w, y + h))
+	local p2 = triple(pcall(pcall, pcall, point, triple(pcall(pcall, pcall, add, x, w)), triple(pcall(pcall, pcall, add, y, h))))
 	if round then
 		triple(pcall(pcall, pcall, Render.FilledRect, p1, p2, color, round))
 	else
@@ -318,7 +342,9 @@ end
 
 local function label(cx, cy, size, str, color)
 	local s = triple(pcall(pcall, pcall, Render.TextSize, font, size, str))
-	local pos = triple(pcall(pcall, pcall, point, cx - s.x / 2, cy - s.y / 2))
+	local hx = triple(pcall(pcall, pcall, div, s.x, 2))
+	local hy = triple(pcall(pcall, pcall, div, s.y, 2))
+	local pos = triple(pcall(pcall, pcall, point, triple(pcall(pcall, pcall, sub, cx, hx)), triple(pcall(pcall, pcall, sub, cy, hy))))
 	triple(pcall(pcall, pcall, Render.Text, font, size, str, pos, color))
 end
 
@@ -330,12 +356,12 @@ end
 
 local function cellAt(r, c)
 	if r < 1 or r > ROWS then return "#" end
-	c = wrapCol(c)
+	c = triple(pcall(pcall, pcall, wrapCol, c))
 	return grid[r][c]
 end
 
 local function isOpen(r, c, allowGate)
-	local ch = cellAt(r, c)
+	local ch = triple(pcall(pcall, pcall, cellAt, r, c))
 	if ch == "#" then return false end
 	if ch == "-" then return allowGate == true end
 	return true
@@ -356,12 +382,13 @@ local function spawnEntities()
 	speech.priority = false
 	ambientTimer = triple(pcall(pcall, pcall, nextAmbientDelay))
 
-	local baseSpd = math.min(6.4, 4.35 + (level - 1) * 0.25)
+	local lvBonus = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, level, 1)), 0.25)))
+	local baseSpd = triple(pcall(pcall, pcall, math.min, 6.4, triple(pcall(pcall, pcall, add, 4.35, lvBonus))))
 	ghosts = {
 		{ name = "Blinky", color = pink,    x = 11, y = 8,  dx = -1, dy = 0, homeX = 20, homeY = 2,  inHouse = false, releaseAt = 0,   speed = baseSpd },
-		{ name = "Pinky",  color = magenta, x = 11, y = 10, dx = 0,  dy = 0, homeX = 2,  homeY = 2,  inHouse = true,  releaseAt = 1.2, speed = baseSpd * 0.96 },
-		{ name = "Inky",   color = cyan,    x = 10, y = 10, dx = 1,  dy = 0, homeX = 20, homeY = 20, inHouse = true,  releaseAt = 3.2, speed = baseSpd * 0.94 },
-		{ name = "Clyde",  color = orange,  x = 12, y = 10, dx = -1, dy = 0, homeX = 2,  homeY = 20, inHouse = true,  releaseAt = 5.2, speed = baseSpd * 0.92 },
+		{ name = "Pinky",  color = magenta, x = 11, y = 10, dx = 0,  dy = 0, homeX = 2,  homeY = 2,  inHouse = true,  releaseAt = 1.2, speed = check(triple(pcall(pcall, pcall, pcall, mul, baseSpd, 0.96))) },
+		{ name = "Inky",   color = cyan,    x = 10, y = 10, dx = 1,  dy = 0, homeX = 20, homeY = 20, inHouse = true,  releaseAt = 3.2, speed = check(triple(pcall(pcall, pcall, pcall, mul, baseSpd, 0.94))) },
+		{ name = "Clyde",  color = orange,  x = 12, y = 10, dx = -1, dy = 0, homeX = 2,  homeY = 20, inHouse = true,  releaseAt = 5.2, speed = check(triple(pcall(pcall, pcall, pcall, mul, baseSpd, 0.92))) },
 	}
 end
 
@@ -372,13 +399,13 @@ local function buildMaze()
 		grid[r] = {}
 		local rowStr = MAZE_TEMPLATE[r]
 		for c = 1, COLS do
-			local ch = rowStr:sub(c, c)
+			local ch = triple(pcall(pcall, pcall, string.sub, rowStr, c, c))
 			if ch == "P" or ch == "G" or ch == "=" then
 				grid[r][c] = " "
 			else
 				grid[r][c] = ch
 				if ch == "." or ch == "o" then
-					pelletsLeft = pelletsLeft + 1
+					pelletsLeft = triple(pcall(pcall, pcall, add, pelletsLeft, 1))
 				end
 			end
 		end
@@ -400,18 +427,18 @@ end
 
 triple(pcall(pcall, pcall, startNewGame, false))
 triple(pcall(pcall, pcall, main.Button, main, "Новая игра", function()
-	startNewGame(true)
+	triple(pcall(pcall, pcall, startNewGame, true))
 end))
 
 local function readWantDirection()
-	local up = Input.IsKeyDown(Enum.ButtonCode.KEY_UP)
-		or (Enum.ButtonCode.KEY_W and Input.IsKeyDown(Enum.ButtonCode.KEY_W))
-	local down = Input.IsKeyDown(Enum.ButtonCode.KEY_DOWN)
-		or (Enum.ButtonCode.KEY_S and Input.IsKeyDown(Enum.ButtonCode.KEY_S))
-	local left = Input.IsKeyDown(Enum.ButtonCode.KEY_LEFT)
-		or (Enum.ButtonCode.KEY_A and Input.IsKeyDown(Enum.ButtonCode.KEY_A))
-	local right = Input.IsKeyDown(Enum.ButtonCode.KEY_RIGHT)
-		or (Enum.ButtonCode.KEY_D and Input.IsKeyDown(Enum.ButtonCode.KEY_D))
+	local up = triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_UP))
+		or (Enum.ButtonCode.KEY_W and triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_W)))
+	local down = triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_DOWN))
+		or (Enum.ButtonCode.KEY_S and triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_S)))
+	local left = triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_LEFT))
+		or (Enum.ButtonCode.KEY_A and triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_A)))
+	local right = triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_RIGHT))
+		or (Enum.ButtonCode.KEY_D and triple(pcall(pcall, pcall, Input.IsKeyDown, Enum.ButtonCode.KEY_D)))
 
 	if up then return 0, -1 end
 	if down then return 0, 1 end
@@ -431,43 +458,48 @@ local function movePacman(dt)
 		pac.dx, pac.dy = pac.wantDx, pac.wantDy
 	end
 
-	local cx = math.floor(pac.x + 0.5)
-	local cy = math.floor(pac.y + 0.5)
-	local distToCenter = math.abs(pac.x - cx) + math.abs(pac.y - cy)
+	local cx = triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, add, pac.x, 0.5))))
+	local cy = triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, add, pac.y, 0.5))))
+	local distX = triple(pcall(pcall, pcall, math.abs, triple(pcall(pcall, pcall, sub, pac.x, cx))))
+	local distY = triple(pcall(pcall, pcall, math.abs, triple(pcall(pcall, pcall, sub, pac.y, cy))))
+	local distToCenter = triple(pcall(pcall, pcall, add, distX, distY))
 
 	if (pac.wantDx ~= pac.dx or pac.wantDy ~= pac.dy) and distToCenter <= 0.24 then
-		if isOpen(cy + pac.wantDy, cx + pac.wantDx, false) then
+		local tr = triple(pcall(pcall, pcall, add, cy, pac.wantDy))
+		local tc = triple(pcall(pcall, pcall, add, cx, pac.wantDx))
+		if triple(pcall(pcall, pcall, isOpen, tr, tc, false)) then
 			pac.x, pac.y = cx, cy
 			pac.dx, pac.dy = pac.wantDx, pac.wantDy
 		end
 	end
 
 	if pac.dx ~= 0 or pac.dy ~= 0 then
-		local nx = pac.x + pac.dx * pac.speed * dt
-		local ny = pac.y + pac.dy * pac.speed * dt
+		local stepDist = check(triple(pcall(pcall, pcall, pcall, mul, pac.speed, dt)))
+		local nx = triple(pcall(pcall, pcall, add, pac.x, check(triple(pcall(pcall, pcall, pcall, mul, pac.dx, stepDist)))))
+		local ny = triple(pcall(pcall, pcall, add, pac.y, check(triple(pcall(pcall, pcall, pcall, mul, pac.dy, stepDist)))))
 
 		if pac.dx > 0 then
-			if not isOpen(cy, cx + 1, false) and nx > cx then nx = cx end
+			if not triple(pcall(pcall, pcall, isOpen, cy, triple(pcall(pcall, pcall, add, cx, 1)), false)) and nx > cx then nx = cx end
 		elseif pac.dx < 0 then
-			if not isOpen(cy, cx - 1, false) and nx < cx then nx = cx end
+			if not triple(pcall(pcall, pcall, isOpen, cy, triple(pcall(pcall, pcall, sub, cx, 1)), false)) and nx < cx then nx = cx end
 		end
 		if pac.dy > 0 then
-			if not isOpen(cy + 1, cx, false) and ny > cy then ny = cy end
+			if not triple(pcall(pcall, pcall, isOpen, triple(pcall(pcall, pcall, add, cy, 1)), cx, false)) and ny > cy then ny = cy end
 		elseif pac.dy < 0 then
-			if not isOpen(cy - 1, cx, false) and ny < cy then ny = cy end
+			if not triple(pcall(pcall, pcall, isOpen, triple(pcall(pcall, pcall, sub, cy, 1)), cx, false)) and ny < cy then ny = cy end
 		end
 
 		if nx < 0.5 then
-			nx = nx + COLS
-		elseif nx > COLS + 0.5 then
-			nx = nx - COLS
+			nx = triple(pcall(pcall, pcall, add, nx, COLS))
+		elseif nx > triple(pcall(pcall, pcall, add, COLS, 0.5)) then
+			nx = triple(pcall(pcall, pcall, sub, nx, COLS))
 		end
 
 		pac.x, pac.y = nx, ny
 	end
 
-	local pr = math.max(1, math.min(ROWS, math.floor(pac.y + 0.5)))
-	local pc = wrapCol(math.floor(pac.x + 0.5))
+	local pr = triple(pcall(pcall, pcall, clamp, triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, add, pac.y, 0.5)))), 1, ROWS))
+	local pc = triple(pcall(pcall, pcall, wrapCol, triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, add, pac.x, 0.5))))))
 	local tile = grid[pr][pc]
 	if tile == "." or tile == "o" then
 		grid[pr][pc] = " "
@@ -495,9 +527,9 @@ local function movePacman(dt)
 	if triple(pcall(pcall, pcall, trail.Get, trail)) then
 		pacTrail[#pacTrail + 1] = { x = pac.x, y = pac.y, life = 0.28 }
 		for i = #pacTrail, 1, -1 do
-			pacTrail[i].life = pacTrail[i].life - dt
+			pacTrail[i].life = triple(pcall(pcall, pcall, sub, pacTrail[i].life, dt))
 			if pacTrail[i].life <= 0 then
-				table.remove(pacTrail, i)
+				triple(pcall(pcall, pcall, table.remove, pacTrail, i))
 			end
 		end
 	elseif #pacTrail > 0 then
@@ -515,23 +547,27 @@ local DIRS = {
 local function ghostTarget(g)
 	if frightTimer > 0 then
 		-- Испуганные призраки убегают от главного героя в противоположную сторону.
-		return g.x + (g.x - pac.x) * 4, g.y + (g.y - pac.y) * 4
+		local fx = triple(pcall(pcall, pcall, add, g.x, check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, g.x, pac.x)), 4)))))
+		local fy = triple(pcall(pcall, pcall, add, g.y, check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, g.y, pac.y)), 4)))))
+		return fx, fy
 	end
-	-- Волна Scatter / Chase по таймеру уровня.
-	local cycle = clock % 27
+	local cycle = triple(pcall(pcall, pcall, mod, clock, 27))
 	if cycle < 7 then
 		return g.homeX, g.homeY
 	end
 	if g.name == "Blinky" then
 		return pac.x, pac.y
 	elseif g.name == "Pinky" then
-		return pac.x + pac.dx * 3, pac.y + pac.dy * 3
+		return triple(pcall(pcall, pcall, add, pac.x, check(triple(pcall(pcall, pcall, pcall, mul, pac.dx, 3))))),
+			triple(pcall(pcall, pcall, add, pac.y, check(triple(pcall(pcall, pcall, pcall, mul, pac.dy, 3)))))
 	elseif g.name == "Inky" then
 		local bx, by = ghosts[1].x, ghosts[1].y
-		local ax, ay = pac.x + pac.dx * 2, pac.y + pac.dy * 2
-		return ax + (ax - bx), ay + (ay - by)
+		local ax = triple(pcall(pcall, pcall, add, pac.x, check(triple(pcall(pcall, pcall, pcall, mul, pac.dx, 2)))))
+		local ay = triple(pcall(pcall, pcall, add, pac.y, check(triple(pcall(pcall, pcall, pcall, mul, pac.dy, 2)))))
+		return triple(pcall(pcall, pcall, add, ax, triple(pcall(pcall, pcall, sub, ax, bx)))),
+			triple(pcall(pcall, pcall, add, ay, triple(pcall(pcall, pcall, sub, ay, by))))
 	else
-		local d2 = (g.x - pac.x) ^ 2 + (g.y - pac.y) ^ 2
+		local d2 = triple(pcall(pcall, pcall, sqdist, g.x, g.y, pac.x, pac.y))
 		if d2 > 36 then return pac.x, pac.y end
 		return g.homeX, g.homeY
 	end
@@ -547,14 +583,13 @@ local function chooseGhostDir(g, gx, gy)
 		local d = DIRS[i]
 		local ndx, ndy = d[1], d[2]
 		if not (ndx == -g.dx and ndy == -g.dy) then
-			if isOpen(gy + ndy, gx + ndx, allowGate) then
-				-- Не заходить обратно в дом, если призрак уже снаружи.
+			local nr = triple(pcall(pcall, pcall, add, gy, ndy))
+			local nc = triple(pcall(pcall, pcall, add, gx, ndx))
+			if triple(pcall(pcall, pcall, isOpen, nr, nc, allowGate)) then
 				if not g.inHouse and gy == 8 and ndy == 1 and gx == 11 then
-					-- skip gate downward
+					-- Не заходим обратно через ворота в дом призраков.
 				else
-					local rx = gx + ndx
-					local ry = gy + ndy
-					local dist = (rx - tx) ^ 2 + (ry - ty) ^ 2
+					local dist = triple(pcall(pcall, pcall, sqdist, nc, nr, tx, ty))
 					if dist < bestDist then
 						bestDist = dist
 						bestDx, bestDy = ndx, ndy
@@ -566,7 +601,9 @@ local function chooseGhostDir(g, gx, gy)
 
 	if not bestDx then
 		bestDx, bestDy = -g.dx, -g.dy
-		if not isOpen(gy + bestDy, gx + bestDx, allowGate) then
+		local br = triple(pcall(pcall, pcall, add, gy, bestDy))
+		local bc = triple(pcall(pcall, pcall, add, gx, bestDx))
+		if not triple(pcall(pcall, pcall, isOpen, br, bc, allowGate)) then
 			bestDx, bestDy = 0, 0
 		end
 	end
@@ -575,18 +612,19 @@ end
 
 local function moveGhost(g, dt)
 	if g.inHouse then
-		g.releaseAt = g.releaseAt - dt
+		g.releaseAt = triple(pcall(pcall, pcall, sub, g.releaseAt, dt))
 		if g.releaseAt > 0 then
 			return
 		end
-		-- Выводим к центру ворот (11, 8).
-		local stepMove = g.speed * 0.85 * dt
-		if math.abs(g.x - 11) > stepMove then
-			g.x = g.x + (g.x < 11 and stepMove or -stepMove)
+		local stepMove = check(triple(pcall(pcall, pcall, pcall, mul, check(triple(pcall(pcall, pcall, pcall, mul, g.speed, 0.85))), dt)))
+		local diffX = triple(pcall(pcall, pcall, math.abs, triple(pcall(pcall, pcall, sub, g.x, 11))))
+		if diffX > stepMove then
+			local dir = g.x < 11 and stepMove or -stepMove
+			g.x = triple(pcall(pcall, pcall, add, g.x, dir))
 			return
 		end
 		g.x = 11
-		g.y = g.y - stepMove
+		g.y = triple(pcall(pcall, pcall, sub, g.y, stepMove))
 		if g.y <= 8 then
 			g.y = 8
 			g.inHouse = false
@@ -595,13 +633,14 @@ local function moveGhost(g, dt)
 		return
 	end
 
-	local spd = frightTimer > 0 and (g.speed * 0.62) or g.speed
+	local spd = frightTimer > 0 and check(triple(pcall(pcall, pcall, pcall, mul, g.speed, 0.62))) or g.speed
 	local prevX, prevY = g.x, g.y
-	local nx = g.x + g.dx * spd * dt
-	local ny = g.y + g.dy * spd * dt
+	local stepDist = check(triple(pcall(pcall, pcall, pcall, mul, spd, dt)))
+	local nx = triple(pcall(pcall, pcall, add, g.x, check(triple(pcall(pcall, pcall, pcall, mul, g.dx, stepDist)))))
+	local ny = triple(pcall(pcall, pcall, add, g.y, check(triple(pcall(pcall, pcall, pcall, mul, g.dy, stepDist)))))
 
-	local cx = math.floor(prevX + 0.5)
-	local cy = math.floor(prevY + 0.5)
+	local cx = triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, add, prevX, 0.5))))
+	local cy = triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, add, prevY, 0.5))))
 
 	local crossedX = (g.dx > 0 and prevX <= cx and nx >= cx) or (g.dx < 0 and prevX >= cx and nx <= cx)
 	local crossedY = (g.dy > 0 and prevY <= cy and ny >= cy) or (g.dy < 0 and prevY >= cy and ny <= cy)
@@ -614,33 +653,35 @@ local function moveGhost(g, dt)
 		end
 	end
 
-	local checkC = wrapCol(math.floor(nx + 0.5 + g.dx * 0.45))
-	local checkR = math.floor(ny + 0.5 + g.dy * 0.45)
-	if not isOpen(checkR, checkC, false) then
+	local lookAheadX = triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, add, nx, 0.5)), check(triple(pcall(pcall, pcall, pcall, mul, g.dx, 0.45)))))
+	local lookAheadY = triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, add, ny, 0.5)), check(triple(pcall(pcall, pcall, pcall, mul, g.dy, 0.45)))))
+	local checkC = triple(pcall(pcall, pcall, wrapCol, triple(pcall(pcall, pcall, math.floor, lookAheadX))))
+	local checkR = triple(pcall(pcall, pcall, math.floor, lookAheadY))
+	if not triple(pcall(pcall, pcall, isOpen, checkR, checkC, false)) then
 		nx, ny = cx, cy
 		g.dx, g.dy = triple(pcall(pcall, pcall, chooseGhostDir, g, cx, cy))
 	end
 
 	if nx < 0.5 then
-		nx = nx + COLS
-	elseif nx > COLS + 0.5 then
-		nx = nx - COLS
+		nx = triple(pcall(pcall, pcall, add, nx, COLS))
+	elseif nx > triple(pcall(pcall, pcall, add, COLS, 0.5)) then
+		nx = triple(pcall(pcall, pcall, sub, nx, COLS))
 	end
 	g.x, g.y = nx, ny
 end
 
 local function step(dt)
 	if frightTimer > 0 then
-		frightTimer = triple(pcall(pcall, pcall, math.max, 0, frightTimer - dt))
+		frightTimer = triple(pcall(pcall, pcall, math.max, 0, triple(pcall(pcall, pcall, sub, frightTimer, dt))))
 	end
 	if speech.timer > 0 then
-		speech.timer = math.max(0, speech.timer - dt)
+		speech.timer = triple(pcall(pcall, pcall, math.max, 0, triple(pcall(pcall, pcall, sub, speech.timer, dt))))
 		if speech.timer <= 0 then
 			speech.text = nil
 			speech.priority = false
 		end
 	end
-	ambientTimer = ambientTimer - dt
+	ambientTimer = triple(pcall(pcall, pcall, sub, ambientTimer, dt))
 	if ambientTimer <= 0 and not (speech.priority and speech.timer > 0) then
 		triple(pcall(pcall, pcall, sayBubble, triple(pcall(pcall, pcall, pickAmbientPhrase)), 3.2, false))
 		ambientTimer = triple(pcall(pcall, pcall, nextAmbientDelay))
@@ -651,12 +692,11 @@ local function step(dt)
 	for i = 1, #ghosts do
 		local g = ghosts[i]
 		triple(pcall(pcall, pcall, moveGhost, g, dt))
-		local dx = g.x - pac.x
-		local dy = g.y - pac.y
-		if dx * dx + dy * dy < 0.36 then
+		local d2 = triple(pcall(pcall, pcall, sqdist, g.x, g.y, pac.x, pac.y))
+		if d2 < 0.36 then
 			if frightTimer > 0 and not g.inHouse then
-				ghostCombo = ghostCombo + 1
-				local bonus = 200 * (2 ^ math.min(3, ghostCombo - 1))
+				ghostCombo = triple(pcall(pcall, pcall, add, ghostCombo, 1))
+				local bonus = check(triple(pcall(pcall, pcall, pcall, mul, 200, 2 ^ triple(pcall(pcall, pcall, math.min, 3, triple(pcall(pcall, pcall, sub, ghostCombo, 1)))))))
 				score = triple(pcall(pcall, pcall, add, score, bonus))
 				best = triple(pcall(pcall, pcall, math.max, best, score))
 				g.x, g.y = 11, 10
@@ -670,73 +710,109 @@ local function step(dt)
 	end
 end
 
--- ============================================================================
 -- Отрисовка
--- ============================================================================
 local function drawMaze()
+	local halfTile = check(triple(pcall(pcall, pcall, pcall, mul, TILE, 0.5)))
+	local innerTile = triple(pcall(pcall, pcall, sub, TILE, 2))
+	local edgeShift = triple(pcall(pcall, pcall, sub, TILE, 3))
+	local gateYOff = check(triple(pcall(pcall, pcall, pcall, mul, TILE, 0.42)))
+
 	for r = 1, ROWS do
+		local py = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, r, 1)), TILE)))
 		for c = 1, COLS do
 			local ch = grid[r][c]
-			local px = (c - 1) * TILE
-			local py = (r - 1) * TILE
+			local px = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, c, 1)), TILE)))
 			if ch == "#" then
-				triple(pcall(pcall, pcall, rect, px + 1, py + 1, TILE - 2, TILE - 2, wallFill, 4))
-				if cellAt(r - 1, c) ~= "#" then triple(pcall(pcall, pcall, rect, px + 1, py + 1, TILE - 2, 2, wallEdge)) end
-				if cellAt(r + 1, c) ~= "#" then triple(pcall(pcall, pcall, rect, px + 1, py + TILE - 3, TILE - 2, 2, wallEdge)) end
-				if cellAt(r, c - 1) ~= "#" then triple(pcall(pcall, pcall, rect, px + 1, py + 1, 2, TILE - 2, wallEdge)) end
-				if cellAt(r, c + 1) ~= "#" then triple(pcall(pcall, pcall, rect, px + TILE - 3, py + 1, 2, TILE - 2, wallEdge)) end
+				triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, add, px, 1)), triple(pcall(pcall, pcall, add, py, 1)), innerTile, innerTile, wallFill, 4))
+				if triple(pcall(pcall, pcall, cellAt, triple(pcall(pcall, pcall, sub, r, 1)), c)) ~= "#" then
+					triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, add, px, 1)), triple(pcall(pcall, pcall, add, py, 1)), innerTile, 2, wallEdge))
+				end
+				if triple(pcall(pcall, pcall, cellAt, triple(pcall(pcall, pcall, add, r, 1)), c)) ~= "#" then
+					triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, add, px, 1)), triple(pcall(pcall, pcall, add, py, edgeShift)), innerTile, 2, wallEdge))
+				end
+				if triple(pcall(pcall, pcall, cellAt, r, triple(pcall(pcall, pcall, sub, c, 1)))) ~= "#" then
+					triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, add, px, 1)), triple(pcall(pcall, pcall, add, py, 1)), 2, innerTile, wallEdge))
+				end
+				if triple(pcall(pcall, pcall, cellAt, r, triple(pcall(pcall, pcall, add, c, 1)))) ~= "#" then
+					triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, add, px, edgeShift)), triple(pcall(pcall, pcall, add, py, 1)), 2, innerTile, wallEdge))
+				end
 			elseif ch == "-" then
-				triple(pcall(pcall, pcall, rect, px, py + TILE * 0.42, TILE, 4, pink))
+				triple(pcall(pcall, pcall, rect, px, triple(pcall(pcall, pcall, add, py, gateYOff)), TILE, 4, pink))
 			elseif ch == "." then
-				triple(pcall(pcall, pcall, circle, px + TILE * 0.5, py + TILE * 0.5, 2.4, gold))
+				triple(pcall(pcall, pcall, circle, triple(pcall(pcall, pcall, add, px, halfTile)), triple(pcall(pcall, pcall, add, py, halfTile)), 2.4, gold))
 			elseif ch == "o" then
-				local pulse = 5.0 + 1.3 * triple(pcall(pcall, pcall, math.sin, clock * 7))
-				triple(pcall(pcall, pcall, circle, px + TILE * 0.5, py + TILE * 0.5, pulse, mint))
+				local wave = check(triple(pcall(pcall, pcall, pcall, mul, 1.3, triple(pcall(pcall, pcall, math.sin, check(triple(pcall(pcall, pcall, pcall, mul, clock, 7))))))))
+				local pulse = triple(pcall(pcall, pcall, add, 5.0, wave))
+				triple(pcall(pcall, pcall, circle, triple(pcall(pcall, pcall, add, px, halfTile)), triple(pcall(pcall, pcall, add, py, halfTile)), pulse, mint))
 			end
 		end
 	end
 end
 
 local function drawAvatarFallback(cx, cy, radius)
-	-- Мини-резерв аватарки (круглый кот + синий фон слева + красный значок DND), если PNG не загрузился.
 	triple(pcall(pcall, pcall, circle, cx, cy, radius, darkInk))
-	triple(pcall(pcall, pcall, circle, cx - radius * 0.25, cy + radius * 0.05, radius * 0.62, catBlue))
-	triple(pcall(pcall, pcall, circle, cx + radius * 0.14, cy + radius * 0.15, radius * 0.66, catFur))
-	triple(pcall(pcall, pcall, circle, cx + radius * 0.18, cy - radius * 0.24, radius * 0.42, catFur))
-	triple(pcall(pcall, pcall, circle, cx + radius * 0.04, cy - radius * 0.30, 1.5, darkInk))
-	triple(pcall(pcall, pcall, circle, cx + radius * 0.32, cy - radius * 0.30, 1.5, darkInk))
-	local bx = cx + radius * 0.62
-	local by = cy + radius * 0.62
-	triple(pcall(pcall, pcall, circle, bx, by, radius * 0.40, darkInk))
-	triple(pcall(pcall, pcall, circle, bx, by, radius * 0.28, dndRed))
-	triple(pcall(pcall, pcall, rect, bx - radius * 0.16, by - 1, radius * 0.32, 2, darkInk))
+	triple(pcall(pcall, pcall, circle,
+		triple(pcall(pcall, pcall, sub, cx, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.25))))),
+		triple(pcall(pcall, pcall, add, cy, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.05))))),
+		check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.62))), catBlue))
+	triple(pcall(pcall, pcall, circle,
+		triple(pcall(pcall, pcall, add, cx, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.14))))),
+		triple(pcall(pcall, pcall, add, cy, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.15))))),
+		check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.66))), catFur))
+	triple(pcall(pcall, pcall, circle,
+		triple(pcall(pcall, pcall, add, cx, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.18))))),
+		triple(pcall(pcall, pcall, sub, cy, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.24))))),
+		check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.42))), catFur))
+	triple(pcall(pcall, pcall, circle,
+		triple(pcall(pcall, pcall, add, cx, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.04))))),
+		triple(pcall(pcall, pcall, sub, cy, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.30))))),
+		1.5, darkInk))
+	triple(pcall(pcall, pcall, circle,
+		triple(pcall(pcall, pcall, add, cx, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.32))))),
+		triple(pcall(pcall, pcall, sub, cy, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.30))))),
+		1.5, darkInk))
+	local bx = triple(pcall(pcall, pcall, add, cx, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.62)))))
+	local by = triple(pcall(pcall, pcall, add, cy, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.62)))))
+	triple(pcall(pcall, pcall, circle, bx, by, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.40))), darkInk))
+	triple(pcall(pcall, pcall, circle, bx, by, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.28))), dndRed))
+	local barW = check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.32)))
+	triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, sub, bx, check(triple(pcall(pcall, pcall, pcall, mul, radius, 0.16))))), triple(pcall(pcall, pcall, sub, by, 1)), barW, 2, darkInk))
+end
+
+local function heroBobOffset()
+	if phase ~= "running" then return 0 end
+	local s = triple(pcall(pcall, pcall, math.abs, triple(pcall(pcall, pcall, math.sin, check(triple(pcall(pcall, pcall, pcall, mul, clock, 14)))))))
+	return check(triple(pcall(pcall, pcall, pcall, mul, -1.6, s)))
 end
 
 local function drawPacman()
 	if triple(pcall(pcall, pcall, trail.Get, trail)) then
 		for i = 1, #pacTrail do
 			local t = pacTrail[i]
-			local r = 5.5 * (t.life / 0.28)
-			triple(pcall(pcall, pcall, circle, (t.x - 0.5) * TILE, (t.y - 0.5) * TILE, r, glint))
+			local r = check(triple(pcall(pcall, pcall, pcall, mul, 5.5, triple(pcall(pcall, pcall, div, t.life, 0.28)))))
+			local tx = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, t.x, 0.5)), TILE)))
+			local ty = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, t.y, 0.5)), TILE)))
+			triple(pcall(pcall, pcall, circle, tx, ty, r, glint))
 		end
 	end
 
-	local bob = phase == "running" and (-math.abs(triple(pcall(pcall, pcall, math.sin, clock * 14))) * 1.6) or 0
-	local cx = (pac.x - 0.5) * TILE
-	local cy = (pac.y - 0.5) * TILE + bob
+	local bob = triple(pcall(pcall, pcall, heroBobOffset))
+	local cx = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, pac.x, 0.5)), TILE)))
+	local cy = triple(pcall(pcall, pcall, add, check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, pac.y, 0.5)), TILE))), bob))
 	local sz = 24
 	local tex = triple(pcall(pcall, pcall, getAvatarTex))
 	local drewTex = false
 	if tex and Render and type(Render.Image) == "function" then
-		local pos = triple(pcall(pcall, pcall, point, cx - sz * 0.5, cy - sz * 0.5))
+		local halfSz = check(triple(pcall(pcall, pcall, pcall, mul, sz, 0.5)))
+		local pos = triple(pcall(pcall, pcall, point, triple(pcall(pcall, pcall, sub, cx, halfSz)), triple(pcall(pcall, pcall, sub, cy, halfSz))))
 		local vsz = triple(pcall(pcall, pcall, Vec2, sz, sz))
 		local uv0 = triple(pcall(pcall, pcall, Vec2, 0, 0))
 		local uv1 = triple(pcall(pcall, pcall, Vec2, 1, 1))
 		local flags = (Enum and Enum.DrawFlags and Enum.DrawFlags.None) or 0
-		drewTex = nativePcall(Render.Image, tex, pos, vsz, pureWhite, 0, flags, uv0, uv1, 0)
+		drewTex = triple(pcall(pcall, pcall, tryRenderImage, tex, pos, vsz, pureWhite, 0, flags, uv0, uv1, 0))
 	end
 	if not drewTex then
-		triple(pcall(pcall, pcall, drawAvatarFallback, cx, cy, TILE * 0.48))
+		triple(pcall(pcall, pcall, drawAvatarFallback, cx, cy, check(triple(pcall(pcall, pcall, pcall, mul, TILE, 0.48)))))
 	end
 end
 
@@ -747,15 +823,17 @@ local OUTLINE_OFFSETS = {
 
 local function drawOutlinedText(fnt, fSize, text, cx, cy, fillCol, strokeCol, clampToBoard)
 	local s = triple(pcall(pcall, pcall, Render.TextSize, fnt, fSize, text))
-	local tx = cx - s.x * 0.5
-	local ty = cy - s.y * 0.5
+	local hx = check(triple(pcall(pcall, pcall, pcall, mul, s.x, 0.5)))
+	local hy = check(triple(pcall(pcall, pcall, pcall, mul, s.y, 0.5)))
+	local tx = triple(pcall(pcall, pcall, sub, cx, hx))
+	local ty = triple(pcall(pcall, pcall, sub, cy, hy))
 	if clampToBoard then
-		tx = math.max(2, math.min(W - s.x - 2, tx))
-		ty = math.min(H - s.y - 1, ty)
+		tx = triple(pcall(pcall, pcall, clamp, tx, 2, triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, sub, W, s.x)), 2))))
+		ty = triple(pcall(pcall, pcall, math.min, triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, sub, H, s.y)), 1)), ty))
 	end
 	for i = 1, #OUTLINE_OFFSETS do
 		local o = OUTLINE_OFFSETS[i]
-		local p = triple(pcall(pcall, pcall, point, tx + o[1], ty + o[2]))
+		local p = triple(pcall(pcall, pcall, point, triple(pcall(pcall, pcall, add, tx, o[1])), triple(pcall(pcall, pcall, add, ty, o[2]))))
 		triple(pcall(pcall, pcall, Render.Text, fnt, fSize, text, p, strokeCol))
 	end
 	local mainPos = triple(pcall(pcall, pcall, point, tx, ty))
@@ -763,109 +841,117 @@ local function drawOutlinedText(fnt, fSize, text, cx, cy, fillCol, strokeCol, cl
 end
 
 local function drawHeroNick()
-	local bob = phase == "running" and (-math.abs(triple(pcall(pcall, pcall, math.sin, clock * 14))) * 1.6) or 0
-	local cx = (pac.x - 0.5) * TILE
-	local cy = (pac.y - 0.5) * TILE + bob + 17
+	local bob = triple(pcall(pcall, pcall, heroBobOffset))
+	local cx = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, pac.x, 0.5)), TILE)))
+	local cy = triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, add, check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, pac.y, 0.5)), TILE))), bob)), 17))
 	triple(pcall(pcall, pcall, drawOutlinedText, fontNick, 13, HERO_NICK, cx, cy, pureWhite, nickOutline, true))
 end
 
 local function drawGhost(g)
-	local cx = (g.x - 0.5) * TILE
-	local cy = (g.y - 0.5) * TILE
-	local r = TILE * 0.50
+	local cx = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, g.x, 0.5)), TILE)))
+	local cy = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, g.y, 0.5)), TILE)))
+	local r = check(triple(pcall(pcall, pcall, pcall, mul, TILE, 0.50)))
 	local isScared = (frightTimer > 0 and not g.inHouse)
-	local blink = isScared and frightTimer <= 2.0 and (math.floor(clock * 10) % 2 == 0)
+	local tick10 = triple(pcall(pcall, pcall, math.floor, check(triple(pcall(pcall, pcall, pcall, mul, clock, 10)))))
+	local blink = isScared and frightTimer <= 2.0 and (triple(pcall(pcall, pcall, mod, tick10, 2)) == 0)
 	local col = isScared and (blink and white or scaredCol) or g.color
 
+	local bodyTop = triple(pcall(pcall, pcall, sub, cy, check(triple(pcall(pcall, pcall, pcall, mul, r, 0.14)))))
+	local bodyW = check(triple(pcall(pcall, pcall, pcall, mul, r, 2)))
+	local bodyH = check(triple(pcall(pcall, pcall, pcall, mul, r, 0.94)))
+	local legY = triple(pcall(pcall, pcall, add, cy, check(triple(pcall(pcall, pcall, pcall, mul, r, 0.76)))))
+	local legR = check(triple(pcall(pcall, pcall, pcall, mul, r, 0.34)))
+	local legStep = check(triple(pcall(pcall, pcall, pcall, mul, r, 0.62)))
+
 	-- Купол + тело + "юбка" (без глаз — весь центр под крупную надпись Pcall).
-	triple(pcall(pcall, pcall, circle, cx, cy - r * 0.14, r, col))
-	triple(pcall(pcall, pcall, rect, cx - r, cy - r * 0.14, r * 2, r * 0.94, col))
+	triple(pcall(pcall, pcall, circle, cx, bodyTop, r, col))
+	triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, sub, cx, r)), bodyTop, bodyW, bodyH, col))
 	for leg = -1, 1 do
-		triple(pcall(pcall, pcall, circle, cx + leg * (r * 0.62), cy + r * 0.76, r * 0.34, col))
+		local lx = triple(pcall(pcall, pcall, add, cx, check(triple(pcall(pcall, pcall, pcall, mul, leg, legStep)))))
+		triple(pcall(pcall, pcall, circle, lx, legY, legR, col))
 	end
 
 	-- Яркая контрастная надпись Pcall по центру призрака.
-	triple(pcall(pcall, pcall, drawOutlinedText, fontNick, 11, "Pcall", cx, cy + 1, pureWhite, darkInk, false))
+	triple(pcall(pcall, pcall, drawOutlinedText, fontNick, 11, "Pcall", cx, triple(pcall(pcall, pcall, add, cy, 1)), pureWhite, darkInk, false))
 end
 
-local function drawOverlayBanner(title, subtext, titleCol)
-	triple(pcall(pcall, pcall, rect, W / 2 - 145, H / 2 - 58, 290, 116, pane, 12))
-	triple(pcall(pcall, pcall, label, W / 2, H / 2 - 24, 21, title, titleCol))
-	triple(pcall(pcall, pcall, label, W / 2, H / 2 + 6, 16, "Счёт  " .. score .. "   •   Уровень  " .. level, white))
-	triple(pcall(pcall, pcall, label, W / 2, H / 2 + 34, 14, subtext, mint))
+local function drawBubbleTail(tipX, baseY, tipY, halfW, col)
+	local p0 = triple(pcall(pcall, pcall, point, triple(pcall(pcall, pcall, sub, tipX, halfW)), baseY))
+	local p1 = triple(pcall(pcall, pcall, point, triple(pcall(pcall, pcall, add, tipX, halfW)), baseY))
+	local p2 = triple(pcall(pcall, pcall, point, tipX, tipY))
+	triple(pcall(pcall, pcall, Render.FilledTriangle, { p0, p1, p2 }, col))
 end
 
 local function drawSpeechBubble()
 	if not speech.text or speech.timer <= 0 then return end
 
-	local elapsed = speech.duration - speech.timer
-	local fadeIn = math.min(1, elapsed / 0.12)
-	local fadeOut = math.min(1, speech.timer / 0.35)
-	local alpha = math.max(0, math.min(255, math.floor(255 * math.min(fadeIn, fadeOut))))
+	local elapsed = triple(pcall(pcall, pcall, sub, speech.duration, speech.timer))
+	local fadeIn = triple(pcall(pcall, pcall, math.min, 1, triple(pcall(pcall, pcall, div, elapsed, 0.12))))
+	local fadeOut = triple(pcall(pcall, pcall, math.min, 1, triple(pcall(pcall, pcall, div, speech.timer, 0.35))))
+	local alpha = triple(pcall(pcall, pcall, clamp, triple(pcall(pcall, pcall, math.floor, check(triple(pcall(pcall, pcall, pcall, mul, 255, triple(pcall(pcall, pcall, math.min, fadeIn, fadeOut))))))), 0, 255))
 	if alpha <= 4 then return end
 
 	local fSize = 12
 	local s = triple(pcall(pcall, pcall, Render.TextSize, fontNick, fSize, speech.text))
-	local padX, padY = 10, 5
-	local bw = s.x + padX * 2
-	local bh = s.y + padY * 2
-	local tailH = 7
+	local padX, padY, tailH = 10, 5, 7
+	local bw = triple(pcall(pcall, pcall, add, s.x, check(triple(pcall(pcall, pcall, pcall, mul, padX, 2)))))
+	local bh = triple(pcall(pcall, pcall, add, s.y, check(triple(pcall(pcall, pcall, pcall, mul, padY, 2)))))
 
-	local bob = phase == "running" and (-math.abs(triple(pcall(pcall, pcall, math.sin, clock * 14))) * 1.6) or 0
-	local cx = (pac.x - 0.5) * TILE
-	local cy = (pac.y - 0.5) * TILE + bob
+	local bob = triple(pcall(pcall, pcall, heroBobOffset))
+	local cx = check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, pac.x, 0.5)), TILE)))
+	local cy = triple(pcall(pcall, pcall, add, check(triple(pcall(pcall, pcall, pcall, mul, triple(pcall(pcall, pcall, sub, pac.y, 0.5)), TILE))), bob))
 
-	local bx = math.max(4, math.min(W - bw - 4, cx - bw * 0.5))
+	local halfBw = check(triple(pcall(pcall, pcall, pcall, mul, bw, 0.5)))
+	local bx = triple(pcall(pcall, pcall, clamp, triple(pcall(pcall, pcall, sub, cx, halfBw)), 4, triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, sub, W, bw)), 4))))
 	local below = false
-	local by = cy - 15 - bh - tailH
+	local by = triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, sub, cy, 15)), bh)), tailH))
 	if by < 3 then
 		below = true
-		by = cy + 25 + tailH
+		by = triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, add, cy, 25)), tailH))
 	end
-	local tipX = math.max(bx + 12, math.min(bx + bw - 12, cx))
+	local tipX = triple(pcall(pcall, pcall, clamp, cx, triple(pcall(pcall, pcall, add, bx, 12)), triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, add, bx, bw)), 12))))
 
 	local bubbleFill = triple(pcall(pcall, pcall, Color, 248, 250, 255, alpha))
 	local bubbleBorder = triple(pcall(pcall, pcall, Color, 20, 26, 44, alpha))
 	local bubbleText = triple(pcall(pcall, pcall, Color, 18, 22, 36, alpha))
 
 	-- Внешняя рамка филактера + хвостик-треугольник к голове героя.
-	triple(pcall(pcall, pcall, rect, bx - 2, by - 2, bw + 4, bh + 4, bubbleBorder, 9))
+	triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, sub, bx, 2)), triple(pcall(pcall, pcall, sub, by, 2)), triple(pcall(pcall, pcall, add, bw, 4)), triple(pcall(pcall, pcall, add, bh, 4)), bubbleBorder, 9))
 	if not below then
-		local ob0 = triple(pcall(pcall, pcall, point, tipX - 7, by + bh - 1))
-		local ob1 = triple(pcall(pcall, pcall, point, tipX + 7, by + bh - 1))
-		local ob2 = triple(pcall(pcall, pcall, point, tipX, by + bh + tailH + 2))
-		triple(pcall(pcall, pcall, Render.FilledTriangle, { ob0, ob1, ob2 }, bubbleBorder))
+		local baseY = triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, add, by, bh)), 1))
+		local borderTipY = triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, add, by, bh)), tailH)), 2))
+		local fillTipY = triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, add, by, bh)), tailH)), 1))
+		triple(pcall(pcall, pcall, drawBubbleTail, tipX, baseY, borderTipY, 7, bubbleBorder))
+		triple(pcall(pcall, pcall, rect, bx, by, bw, bh, bubbleFill, 7))
+		triple(pcall(pcall, pcall, drawBubbleTail, tipX, baseY, fillTipY, 5, bubbleFill))
 	else
-		local ob0 = triple(pcall(pcall, pcall, point, tipX - 7, by + 1))
-		local ob1 = triple(pcall(pcall, pcall, point, tipX + 7, by + 1))
-		local ob2 = triple(pcall(pcall, pcall, point, tipX, by - tailH - 2))
-		triple(pcall(pcall, pcall, Render.FilledTriangle, { ob0, ob1, ob2 }, bubbleBorder))
+		local baseY = triple(pcall(pcall, pcall, add, by, 1))
+		local borderTipY = triple(pcall(pcall, pcall, sub, triple(pcall(pcall, pcall, sub, by, tailH)), 2))
+		local fillTipY = triple(pcall(pcall, pcall, add, triple(pcall(pcall, pcall, sub, by, tailH)), 1))
+		triple(pcall(pcall, pcall, drawBubbleTail, tipX, baseY, borderTipY, 7, bubbleBorder))
+		triple(pcall(pcall, pcall, rect, bx, by, bw, bh, bubbleFill, 7))
+		triple(pcall(pcall, pcall, drawBubbleTail, tipX, baseY, fillTipY, 5, bubbleFill))
 	end
 
-	-- Белое тело облачка речи и внутренний хвостик поверх рамки.
-	triple(pcall(pcall, pcall, rect, bx, by, bw, bh, bubbleFill, 7))
-	if not below then
-		local t0 = triple(pcall(pcall, pcall, point, tipX - 5, by + bh - 1))
-		local t1 = triple(pcall(pcall, pcall, point, tipX + 5, by + bh - 1))
-		local t2 = triple(pcall(pcall, pcall, point, tipX, by + bh + tailH - 1))
-		triple(pcall(pcall, pcall, Render.FilledTriangle, { t0, t1, t2 }, bubbleFill))
-	else
-		local t0 = triple(pcall(pcall, pcall, point, tipX - 5, by + 1))
-		local t1 = triple(pcall(pcall, pcall, point, tipX + 5, by + 1))
-		local t2 = triple(pcall(pcall, pcall, point, tipX, by - tailH + 1))
-		triple(pcall(pcall, pcall, Render.FilledTriangle, { t0, t1, t2 }, bubbleFill))
-	end
-
-	local tPos = triple(pcall(pcall, pcall, point, bx + padX, by + padY))
+	local tPos = triple(pcall(pcall, pcall, point, triple(pcall(pcall, pcall, add, bx, padX)), triple(pcall(pcall, pcall, add, by, padY))))
 	triple(pcall(pcall, pcall, Render.Text, fontNick, fSize, speech.text, tPos, bubbleText))
+end
+
+local function drawOverlayBanner(title, subtext, titleCol)
+	local hw = triple(pcall(pcall, pcall, div, W, 2))
+	local hh = triple(pcall(pcall, pcall, div, H, 2))
+	triple(pcall(pcall, pcall, rect, triple(pcall(pcall, pcall, sub, hw, 145)), triple(pcall(pcall, pcall, sub, hh, 58)), 290, 116, pane, 12))
+	triple(pcall(pcall, pcall, label, hw, triple(pcall(pcall, pcall, sub, hh, 24)), 21, title, titleCol))
+	triple(pcall(pcall, pcall, label, hw, triple(pcall(pcall, pcall, add, hh, 6)), 16, "Счёт  " .. score .. "   •   Уровень  " .. level, white))
+	triple(pcall(pcall, pcall, label, hw, triple(pcall(pcall, pcall, add, hh, 34)), 14, subtext, mint))
 end
 
 local function draw()
 	local screen = triple(pcall(pcall, pcall, Render.ScreenSize))
-	ox = triple(pcall(pcall, pcall, math.floor, (screen.x - W) / 2))
-	oy = triple(pcall(pcall, pcall, math.floor, (screen.y - H) / 2))
+	ox = triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, div, triple(pcall(pcall, pcall, sub, screen.x, W)), 2))))
+	oy = triple(pcall(pcall, pcall, math.floor, triple(pcall(pcall, pcall, div, triple(pcall(pcall, pcall, sub, screen.y, H)), 2))))
 
-	triple(pcall(pcall, pcall, rect, -10, -54, W + 20, H + 104, pane, 14))
+	triple(pcall(pcall, pcall, rect, -10, -54, triple(pcall(pcall, pcall, add, W, 20)), triple(pcall(pcall, pcall, add, H, 104)), pane, 14))
 	triple(pcall(pcall, pcall, rect, 0, 0, W, H, bg))
 	triple(pcall(pcall, pcall, rect, 0, -2, W, 2, rail))
 	triple(pcall(pcall, pcall, rect, 0, H, W, 2, rail))
@@ -884,21 +970,18 @@ local function draw()
 	triple(pcall(pcall, pcall, drawSpeechBubble))
 
 	if phase == "ready" then
-		drawOverlayBanner("Pac-Pcall • bftv", "Нажми Пробел для старта", mint)
+		triple(pcall(pcall, pcall, drawOverlayBanner, "Pac-Pcall • bftv", "Нажми Пробел для старта", mint))
 	elseif phase == "dead" then
-		drawOverlayBanner("Пойман!", "Пробел — продолжить (" .. lives .. " жизн.)", pink)
+		triple(pcall(pcall, pcall, drawOverlayBanner, "Пойман!", "Пробел — продолжить (" .. lives .. " жизн.)", pink))
 	elseif phase == "gameover" then
-		drawOverlayBanner("Игра окончена", "Пробел — начать заново", pink)
+		triple(pcall(pcall, pcall, drawOverlayBanner, "Игра окончена", "Пробел — начать заново", pink))
 	elseif phase == "stage_clear" then
-		drawOverlayBanner("Уровень пройден!", "Пробел — уровень " .. (level + 1), gold)
+		triple(pcall(pcall, pcall, drawOverlayBanner, "Уровень пройден!", "Пробел — уровень " .. triple(pcall(pcall, pcall, add, level, 1)), gold))
 	end
 
-	triple(pcall(pcall, pcall, label, W / 2, H + 25, 14, "Стрелки / WASD — ход     Пробел — старт     F7 — пауза", dim))
+	triple(pcall(pcall, pcall, label, triple(pcall(pcall, pcall, div, W, 2)), triple(pcall(pcall, pcall, add, H, 25)), 14, "Стрелки / WASD — ход     Пробел — старт     F7 — пауза", dim))
 end
 
--- ============================================================================
--- Главный цикл
--- ============================================================================
 local function frame()
 	if triple(pcall(pcall, pcall, Input.IsKeyDownOnce, Enum.ButtonCode.KEY_F7)) then
 		triple(pcall(pcall, pcall, show.Set, show, not triple(pcall(pcall, pcall, show.Get, show))))
@@ -907,7 +990,7 @@ local function frame()
 
 	local dt = triple(pcall(pcall, pcall, math.max, 0, triple(pcall(pcall, pcall, math.min, triple(pcall(pcall, pcall, GlobalVars.GetAbsFrameTime)), 0.05))))
 	clock = triple(pcall(pcall, pcall, add, clock, dt))
-	cooldown = triple(pcall(pcall, pcall, math.max, 0, cooldown - dt))
+	cooldown = triple(pcall(pcall, pcall, math.max, 0, triple(pcall(pcall, pcall, sub, cooldown, dt))))
 
 	local actionKey = triple(pcall(pcall, pcall, Input.IsKeyDownOnce, Enum.ButtonCode.KEY_SPACE))
 	if phase ~= "running" and actionKey and cooldown == 0 then
@@ -918,7 +1001,7 @@ local function frame()
 			triple(pcall(pcall, pcall, spawnEntities))
 			phase = "running"
 		elseif phase == "stage_clear" then
-			level = level + 1
+			level = triple(pcall(pcall, pcall, add, level, 1))
 			triple(pcall(pcall, pcall, buildMaze))
 			triple(pcall(pcall, pcall, spawnEntities))
 			phase = "running"
@@ -931,7 +1014,7 @@ local function frame()
 		local ok, err = triple(triple(pcall(pcall, pcall, pcall, pcall, pcall, pcall, step, dt)))
 		if not ok then
 			if err == hitMarker then
-				lives = lives - 1
+				lives = triple(pcall(pcall, pcall, sub, lives, 1))
 				cooldown = 0.35
 				phase = lives > 0 and "dead" or "gameover"
 			elseif err == stageClearMarker then
