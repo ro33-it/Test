@@ -47,7 +47,7 @@ local main = triple(pcall(pcall, pcall, page.Create, page, "Мини-игра", 
 local hints = triple(pcall(pcall, pcall, page.Create, page, "Управление", Enum.GroupSide.Right))
 
 local show = triple(pcall(pcall, pcall, main.Switch, main, "Показать игру (F7)", false))
-local trail = triple(pcall(pcall, pcall, main.Switch, main, "След за bftv", true))
+local trail = triple(pcall(pcall, pcall, main.Switch, main, "След героя", true))
 
 triple(pcall(pcall, pcall, hints.Label, hints, "F7  •  Открыть / скрыть (пауза)"))
 triple(pcall(pcall, pcall, hints.Label, hints, "Пробел  •  Старт / рестарт"))
